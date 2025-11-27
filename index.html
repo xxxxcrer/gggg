@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Corazón que explota — Te quiero mucho</title>
+<style>
+  :root{
+    --bg:#0f1724;
+    --heart-color:#ff2d55;
+    --accent:#ff9bb3;
+    --text:#fff;
+  }
+
+  html,body{
+    height:100%;
+    margin:0;
+    font-family: "Segoe UI", Roboto, Arial, sans-serif;
+    background: radial-gradient(circle at 10% 10%, #081027 0%, var(--bg) 45%);
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    overflow:hidden;
+  }
+
+  .stage{
+    position:relative;
+    width:360px;
+    height:360px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    flex-direction:column;
+    gap:18px;
+    user-select:none;
+  }
+
+  /* corazón CSS puro */
+  .heart {
+    position:relative;
+    width:120px;
+    height:110px;
+    transform: rotate(-45deg);
+    cursor:pointer;
+    filter: drop-shadow(0 8px 18px rgba(0,0,0,0.6));
+    transition: transform 200ms ease;
+  }
+  .heart::before,
+  .heart::after{
+    content:"";
+    position:absolute;
+    width:120px;
+    height:120px;
+    background: linear-gradient(180deg, var(--heart-color) 0%, var(--accent) 100%);
+    border-radius:50%;
+    top: -50%;
+    left: 0;
+    transform-origin:center;
+  }
+  .heart::after{
+    left:50%;
+    top:0;
+  }
+  .heart .square {
+    width:120px;
+    height:120px;
+    background: linear-gradient(180deg, var(--heart-color) 0%, var(--accent) 100%);
+    position:absolute;
+    top:0;
+    left:0;
+    border-radius:20px 20px 0 0;
+  }
+
+  /* pulso inicial y "pop" */
+  .pulse {
+    animation: pulse 1s ease-in-out infinite;
+  }
+  @keyframes pulse{
+    0%{ transform: rotate(-45deg) scale(1);}
+    50%{ transform: rotate(-45deg) scale(1.08);}
+    100%{ transform: rotate(-45deg) scale(1);}
+  }
+
+  /* partículas (mini corazones) */
+  .particles {
+    position:absolute;
+    width:0;
+    height:0;
+    pointer-events:none;
+  }
+  .particle {
+    position:absolute;
+    width:18px;
+    height:18px;
+    transform: rotate(-45deg);
+    opacity:0;
+    will-change: transform, opacity;
+    background: linear-gradient(180deg, var(--heart-color), var(--accent));
+    border-radius:4px;
+    /* make it look heart-shaped by using pseudo elements via box-shadow trick */
+    box-shadow:
+      9px -9px 0 0 var(--heart-color),
+      -9px -9px 0 0 var(--heart-color);
+  }
+
+  /* animation uses CSS variable targets set by JS */
+  @keyframes fly {
+    0%{
+      opacity:1;
+      transform: translate(0px,0px) rotate(0deg) scale(1);
+    }
+    85%{
+      opacity:1;
+    }
+    100%{
+      opacity:0;
+      transform: translate(var(--tx), var(--ty)) rotate(var(--rot)) scale(0.3);
+    }
+  }
+
+  /* texto que aparece */
+  .message {
+    color:var(--text);
+    font-weight:700;
+    font-size:28px;
+    letter-spacing:1px;
+    opacity:0;
+    transform: translateY(10px) scale(0.98);
+    transition: all 500ms cubic-bezier(.2,.9,.2,1);
+    text-shadow: 0 6px 22px rgba(0,0,0,.6);
+  }
+  .message.show{
+    opacity:1;
+    transform: translateY(0) scale(1);
+  }
+
+  /* subtítulo bonito */
+  .subtitle {
+    color: rgba(255,255,255,0.65);
+    font-size:13px;
+    margin-top:6px;
+  }
+
+  /* botón de repetir (invisible a la vista pero accesible) */
+  .hint {
+    position:absolute;
+    bottom:10px;
+    font-size:12px;
+    color: rgba(255,255,255,0.6);
+    text-align:center;
+    width:100%;
+  }
+
+  /* Responsive */
+  @media (max-width:420px){
+    .stage{ width:260px; height:260px; gap:12px;}
+    .heart{ width:90px; height:82px;}
+    .heart::before, .heart::after, .heart .square { width:90px; height:90px; }
+    .particle{ width:14px; height:14px; }
+    .message{ font-size:20px;}
+  }
+</style>
+</head>
+<body>
+  <div class="stage" aria-live="polite">
+    <div id="heart" class="heart pulse" title="Haz clic para que explote">
+      <div class="square"></div>
+    </div>
+
+    <div id="particles" class="particles" aria-hidden="true"></div>
+
+    <div id="message" class="message" aria-hidden="true">te quiero mucho</div>
+    <div class="subtitle">Haz clic en el corazón para repetir</div>
+    <div class="hint" aria-hidden="true">💖 Animación creada con HTML/CSS/JS</div>
+  </div>
+
+<script>
+/* Parámetros */
+const NUM_PARTICLES = 28;        // cuántas mini-corazones salen
+const EXPLOSION_STRENGTH = 160;  // qué tan lejos viajan (px)
+const SPREAD_ANGLE = Math.PI * 2; // 360º spread
+
+const heart = document.getElementById('heart');
+const particlesRoot = document.getElementById('particles');
+const message = document.getElementById('message');
+
+let animating = false;
+
+function createParticle(x, y, color) {
+  const p = document.createElement('div');
+  p.className = 'particle';
+  // start at heart center (relative to stage)
+  p.style.left = x + 'px';
+  p.style.top = y + 'px';
+
+  // choose random travel vector
+  const angle = Math.random() * SPREAD_ANGLE;
+  const distance = (0.35 + Math.random()*0.9) * EXPLOSION_STRENGTH;
+  const tx = Math.cos(angle) * distance;
+  const ty = Math.sin(angle) * distance - (Math.random()*30); // slight upward bias
+
+  // random rotation degree
+  const rot = (Math.random()*720 - 360) + 'deg';
+
+  p.style.setProperty('--tx', tx + 'px');
+  p.style.setProperty('--ty', ty + 'px');
+  p.style.setProperty('--rot', rot);
+
+  // tiny variation in color
+  p.style.background = `linear-gradient(180deg, ${color} 0%, #ffb6c9 100%)`;
+  p.style.boxShadow = `9px -9px 0 0 ${color}, -9px -9px 0 0 ${color}`;
+
+  // random delay and duration for natural look
+  const dur = 700 + Math.round(Math.random()*600);
+  const delay = Math.round(Math.random()*140);
+
+  p.style.animation = `fly ${dur}ms cubic-bezier(.22,.9,.12,1) ${delay}ms forwards`;
+  particlesRoot.appendChild(p);
+
+  // cleanup after animation finishes
+  setTimeout(()=> p.remove(), dur + delay + 50);
+}
+
+function explode() {
+  if (animating) return;
+  animating = true;
+
+  // small "pop" scale on heart
+  heart.classList.remove('pulse');
+  heart.style.transform = 'rotate(-45deg) scale(1.18)';
+  heart.style.transition = 'transform 160ms cubic-bezier(.2,.9,.2,1)';
+
+  // compute heart center inside stage
+  const stageRect = document.querySelector('.stage').getBoundingClientRect();
+  const heartRect = heart.getBoundingClientRect();
+  const cx = heartRect.left + heartRect.width/2 - stageRect.left - 10; // offset adjust
+  const cy = heartRect.top + heartRect.height/2 - stageRect.top - 10;
+
+  // generate particles
+  for (let i=0;i<NUM_PARTICLES;i++){
+    // choose color variants
+    const colors = ['#ff2d55','#ff6b9a','#ff4f7a','#ff8fb3'];
+    const color = colors[Math.floor(Math.random()*colors.length)];
+    createParticle(cx, cy, color);
+  }
+
+  // show message with a slight delay
+  setTimeout(()=>{
+    message.classList.add('show');
+    message.setAttribute('aria-hidden','false');
+  }, 240);
+
+  // reset heart and state after the animation
+  setTimeout(()=> {
+    heart.style.transform = 'rotate(-45deg) scale(1)';
+    heart.classList.add('pulse');
+    animating = false;
+
+    // hide message after a while
+    setTimeout(()=> {
+      message.classList.remove('show');
+      message.setAttribute('aria-hidden','true');
+    }, 2200);
+  }, 1200);
+}
+
+// get heart center to place particles root absolutely inside stage
+(function positionParticlesRoot(){
+  const stage = document.querySelector('.stage');
+  const sRect = stage.getBoundingClientRect();
+  particlesRoot.style.left = '0px';
+  particlesRoot.style.top = '0px';
+})();
+
+// trigger automatically once on load (small delay)
+window.addEventListener('load', ()=> {
+  setTimeout(explode, 800);
+});
+
+// allow click to replay
+heart.addEventListener('click', explode);
+
+// accessibility: allow Enter/Space on focused heart
+heart.tabIndex = 0;
+heart.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); explode(); }
+});
+</script>
+</body>
+</html>
